@@ -62,6 +62,24 @@ if ( ! function_exists( 'give_squarecandy_validate_submission' ) ) :
 			give_record_log( 'Invalid JS check (Square Candy Security Check)', $data, 0, 'error' );
 		}
 
+		// Reject account creation on forms that don't offer registration (GiveWP creates the WP user before payment runs).
+		$wants_account = ! empty( $data['give_create_account'] ) || 'needs-to-register' === ( $data['give-purchase-var'] ?? '' );
+		if ( $wants_account && ! is_user_logged_in() && ! in_array( give_show_login_register_option( (int) $formid ), array( 'registration', 'both' ), true ) ) {
+			give_set_error( 'registration_invalid', __( 'Account registration is not available on this form.', 'give' ) );
+		}
+
+		// Reject attack-style name fields. Read raw $_POST: give_clean() blanks serialized values, so $data never shows the payload.
+		foreach ( array( 'give_first', 'give_last', 'give_title' ) as $name_field ) {
+			if ( ! isset( $_POST[ $name_field ] ) ) { //phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce verified by Give before this hook runs
+				continue;
+			}
+			$name_value = wp_unslash( $_POST[ $name_field ] ); //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only pattern-tested, never stored
+			if ( ! is_string( $name_value ) || mb_strlen( $name_value ) > 100 || preg_match( '/attacker|tcpdf|[{}\\\\<>]|\b[OCas]:\d+:/i', $name_value ) ) {
+				give_set_error( 'invalid_name_chars', __( 'Please enter a valid name.', 'give' ) );
+				break;
+			}
+		}
+
 		return $valid_data;
 	}
 	add_action( 'give_checkout_error_checks', 'give_squarecandy_validate_submission', 10, 2 );
